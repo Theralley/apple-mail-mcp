@@ -219,3 +219,26 @@ def test_remove_tool_removes_a_registered_tool_and_ignores_unknown_names():
     assert _tool_names(app) == {"send_it", "read_it"}
     _remove_tool(app, "send_it")
     assert _tool_names(app) == {"read_it"}
+
+
+# ---- reply drafts under --read-only: the same draft path, never a send ------
+
+def test_reply_draft_goes_through_the_clean_draft_path(read_only_flag):
+    with patch.object(compose_tools, "_create_clean_draft", return_value="ok") as create, \
+            patch.object(compose_tools, "run_applescript") as run:
+        result = compose_tools.manage_drafts(
+            account="Work", action="create", body="Jag kollar.", reply_to_message_id=4711
+        )
+    assert result == "ok"
+    assert create.call_args.kwargs["reply_to_message_id"] == 4711
+    assert create.call_args.kwargs["reply_to_all"] is False
+    run.assert_not_called()
+
+
+def test_reply_draft_refuses_a_non_numeric_message_id(read_only_flag):
+    with patch.object(compose_tools, "run_applescript") as run:
+        result = compose_tools.manage_drafts(
+            account="Work", action="create", body="b", reply_to_message_id="Re: Offert"
+        )
+    assert "numeric message ID" in result
+    run.assert_not_called()

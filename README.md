@@ -144,7 +144,7 @@ claude mcp add apple-mail -- /bin/bash $(pwd)/start_mcp.sh
 | `compose_email` | Send new emails (plain text or HTML body) |
 | `reply_to_email` | Reply or reply-all with optional HTML body |
 | `forward_email` | Forward with optional message, CC/BCC |
-| `manage_drafts` | Create (with signature and attachments), list, send, and delete drafts |
+| `manage_drafts` | Create (with signature and attachments; as a reply in a thread with `reply_to_message_id`), list, send, and delete drafts |
 | `create_rich_email_draft` | Build a rich HTML `.eml` file and open it in Mail, or save it as a real draft (`save_as_draft=True`) |
 
 ### Attachments

@@ -13,10 +13,13 @@ are blocked.
 
 ## Workflow
 
-1. **Context.** If this is a reply, read the thread first with
-   `get_email_thread(account="<name>", subject_keyword="<subject>")`, or find
-   the message with `search_mail_index(query="...")` and read it with
-   `read_email(message_id=<id>)`, so the draft answers what was asked.
+1. **Context, and the thread.** Before writing, look for the conversation the
+   mail belongs to: `search_mail_index(query="...", sender="...")` (folder
+   "both" also shows what the user already sent), then `read_email(message_id=<id>)`
+   or `get_email_thread(account="<name>", subject_keyword="<subject>")`. If
+   there is one, the draft is a reply to its newest message from the other
+   side: keep that message's ID for step 4. Only a mail with no earlier
+   conversation is a new message.
 2. **Sender identity.** `list_account_addresses()` shows which addresses each
    account can send from. Pass one as `from_address` only if the user wants a
    specific alias; otherwise the account's first address is used.
@@ -24,7 +27,13 @@ are blocked.
    attachments in chat before you create anything, unless the user already
    dictated them.
 4. **Create the draft.**
-   `manage_drafts(account="<name>", action="create", subject="...", to="...", body="...")`.
+   - Reply in a thread:
+     `manage_drafts(account="<name>", action="create", reply_to_message_id=<id>, body="...")`.
+     Subject, recipient, thread headers and the quoted original come from
+     that message; add `reply_to_all=true` to copy the others. Use the
+     account the message arrived on. Do not write the quote yourself.
+   - New message:
+     `manage_drafts(account="<name>", action="create", subject="...", to="...", body="...")`.
    - Formatted text: add `html_body="..."` (then `body` is the plain-text
      version, or leave it out).
    - Files: `attachments=["~/Documents/Offert.pdf"]` (home or temp folders

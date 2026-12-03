@@ -496,3 +496,67 @@ def test_waits_for_a_pause_in_typing(monkeypatch):
     monkeypatch.setattr(draft_gui.time, "sleep", lambda s: None)
     draft_gui._wait_for_user_pause(quiet_s=1.5, max_wait_s=60)
     assert next(idle, "done") == "done"
+
+
+# ---------------------------------------------------------------------------
+# Reply drafts: the thread comes from the answered message
+# ---------------------------------------------------------------------------
+
+_ORIGINAL = (
+    "From: Bo Ek <bo@example.com>\n"
+    "To: Ann <ann@example.com>, Cy <cy@example.com>\n"
+    "Cc: Di <di@example.com>\n"
+    "Subject: Offert\n"
+    "Date: Tue, 01 Dec 2026 09:30:00 +0100\n"
+    "Message-ID: <two@example.com>\n"
+    "References: <one@example.com>\n"
+    "Content-Type: text/plain; charset=utf-8\n"
+    "\n"
+    "Hej Ann,\nstämmer priset?\n"
+)
+
+
+def _reply_context(tmp_path, raw=_ORIGINAL, **kwargs):
+    path = tmp_path / "7.emlx"
+    path.write_bytes(raw.encode("utf-8"))
+    with patch.object(draft_mime.emlx, "find_message_file", return_value=path), \
+            patch.object(draft_mime.emlx, "parse_emlx", side_effect=lambda data: message_from_bytes(data, policy=policy.default)):
+        return draft_mime.reply_context(7, ["ann@example.com"], **kwargs)
+
+
+def test_reply_takes_subject_recipient_and_thread_headers_from_the_original(tmp_path):
+    ctx = _reply_context(tmp_path)
+    assert ctx.subject == "Re: Offert"
+    assert ctx.to == "Bo Ek <bo@example.com>"
+    assert ctx.cc is None
+    assert ctx.in_reply_to == "<two@example.com>"
+    assert ctx.references == "<one@example.com> <two@example.com>"
+
+    msg = _build(subject=ctx.subject, to=ctx.to, text_body="Ja, det stämmer.", reply=ctx)
+    assert msg["In-Reply-To"] == "<two@example.com>"
+    assert msg["References"] == "<one@example.com> <two@example.com>"
+    html = message_from_bytes(bytes(msg), policy=policy.default).get_body(("html",)).get_content()
+    assert html.index("Ja, det stämmer.") < html.index('<blockquote type="cite">') < html.index("stämmer priset?")
+    assert "Bo Ek &lt;bo@example.com&gt; wrote:" in html
+    assert "URLShare" not in html
+
+
+def test_reply_to_all_copies_the_others_but_never_ourselves(tmp_path):
+    ctx = _reply_context(tmp_path, reply_to_all=True)
+    assert ctx.to == "Bo Ek <bo@example.com>"
+    assert ctx.cc == "Cy <cy@example.com>, Di <di@example.com>"
+
+
+def test_reply_keeps_an_existing_reply_prefix_and_honours_reply_to(tmp_path):
+    raw = _ORIGINAL.replace("Subject: Offert", "Subject: Sv: Offert\nReply-To: order@example.com")
+    ctx = _reply_context(tmp_path, raw=raw)
+    assert ctx.subject == "Sv: Offert"
+    assert ctx.to == "order@example.com"
+
+
+def test_reply_is_refused_without_a_message_id_or_a_file(tmp_path):
+    with pytest.raises(draft_mime.DraftError, match="Message-ID"):
+        _reply_context(tmp_path, raw=_ORIGINAL.replace("Message-ID: <two@example.com>\n", ""))
+    with patch.object(draft_mime.emlx, "find_message_file", return_value=None), \
+            pytest.raises(draft_mime.DraftError, match="not in Mail's files"):
+        draft_mime.reply_context(7, ["ann@example.com"])

@@ -1729,11 +1729,25 @@ def _create_clean_draft(
     attachments=None,
     from_address=None,
     include_signature=True,
+    reply_to_message_id=None,
+    reply_to_all=False,
 ):
-    """Save a draft through Mail's own compose window (see draft_gui). Never sends."""
-    if not subject or not subject.strip() or not to or not (text_body or html_body):
+    """Save a draft through Mail's own compose window (see draft_gui). Never sends.
+
+    With reply_to_message_id the draft answers that message in its thread:
+    subject, recipients, thread headers and the quoted original come from it
+    (a given subject, to or cc wins).
+    """
+    reply_id = None
+    if reply_to_message_id is not None:
+        try:
+            reply_id = int(str(reply_to_message_id).strip())
+        except ValueError:
+            return "Error: 'reply_to_message_id' must be Mail's numeric message ID."
+        if not (text_body or html_body):
+            return "Error: 'body' (or 'html_body') is required for a reply draft"
+    elif not subject or not subject.strip() or not to or not (text_body or html_body):
         return "Error: 'subject', 'to', and 'body' (or 'html_body') are required for creating drafts"
-    subject = subject.strip()
     try:
         loaded = draft_mime.load_attachments(attachments)
     except draft_mime.DraftError as exc:
@@ -1751,6 +1765,17 @@ def _create_clean_draft(
             )
     else:
         sender_address = addresses[0]
+
+    reply = None
+    if reply_id is not None:
+        try:
+            reply = draft_mime.reply_context(reply_id, addresses, reply_to_all=reply_to_all)
+        except draft_mime.DraftError as exc:
+            return f"Error: {exc}"
+        subject = subject if subject and subject.strip() else reply.subject
+        to = to if to and to.strip() else reply.to
+        cc = cc if cc and cc.strip() else reply.cc
+    subject = subject.strip()
     try:
         sender = str(Address(display_name=full_name, addr_spec=sender_address)) if full_name else sender_address
     except (ValueError, IndexError):
@@ -1769,6 +1794,7 @@ def _create_clean_draft(
         msg = draft_mime.build_draft(
             subject=subject, sender=sender, to=to, cc=cc, bcc=bcc,
             text_body=text_body, html_body=html_body, attachments=loaded, signature=signature,
+            reply=reply,
         )
     except draft_mime.DraftError as exc:
         return f"Error: {exc}"
@@ -1785,7 +1811,9 @@ def _create_clean_draft(
     )
 
     lines = ["CREATING DRAFT", ""]
-    if result.ok:
+    if result.ok and reply is not None:
+        lines.append(f"✓ Reply draft saved in Drafts (ID {result.draft_id}), in the thread of message {reply_id}. It was not sent.")
+    elif result.ok:
         lines.append(f"✓ Draft saved in Drafts (ID {result.draft_id}). It was not sent.")
     elif result.draft_id is not None:
         lines.append(f"⚠ Draft saved in Drafts (ID {result.draft_id}), but check it in Mail before sending.")
@@ -1826,6 +1854,8 @@ def manage_drafts(
     html_body: Optional[str] = None,
     attachments: Optional[Union[str, List[str]]] = None,
     include_signature: bool = True,
+    reply_to_message_id: Optional[Union[int, str]] = None,
+    reply_to_all: bool = False,
 ) -> str:
     """
     Manage draft emails - list, create, send, open, or delete drafts.
@@ -1839,6 +1869,11 @@ def manage_drafts(
     draft is read back and checked (body, sender, attachments, and no "> "
     quoting) before success is reported. If Mail cannot do it, the finished
     message is left as an .eml file whose path is returned.
+
+    action="create" with reply_to_message_id makes the draft a reply in that
+    message's thread: the "Re:" subject, the recipients, the thread headers
+    and the quoted original are taken from the message, so subject and to
+    are not needed (give them only to override). It is saved the same way.
 
     Args:
         account: Account name (e.g., "Gmail", "Work")
@@ -1854,6 +1889,8 @@ def manage_drafts(
         html_body: Optional HTML body for create, instead of or with body (body is then the plain-text version)
         attachments: Files to attach for create: a list of paths, or one string with paths separated by commas or new lines. At most 10 files and 25 MB, from your home folder or a temp folder.
         include_signature: Add the account's Mail signature (create; default True). Skipped when the account has several signatures and none is selected.
+        reply_to_message_id: Mail's numeric ID of the message to answer (create only; from search_mail_index, read_email or get_email_thread). The draft becomes a reply in that thread.
+        reply_to_all: With reply_to_message_id, put the original's other recipients on Cc (default False: answer the sender only)
 
     Returns:
         Formatted output based on action
@@ -1911,6 +1948,8 @@ def manage_drafts(
             attachments=attachments,
             from_address=from_address,
             include_signature=include_signature,
+            reply_to_message_id=reply_to_message_id,
+            reply_to_all=reply_to_all,
         )
 
     elif action == "send":

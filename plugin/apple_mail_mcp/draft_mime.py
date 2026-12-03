@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from email import policy
 from email.headerregistry import Address
 from email.message import EmailMessage
-from email.utils import getaddresses
+from email.utils import getaddresses, parsedate_to_datetime
 from html import escape as html_escape
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
@@ -261,6 +261,77 @@ def parse_recipients(value: Optional[str], field_name: str) -> List[str]:
     return found
 
 
+@dataclass
+class ReplyContext:
+    """What a reply draft takes from the message it answers."""
+    subject: str
+    to: str
+    cc: Optional[str]
+    in_reply_to: str
+    references: str
+    quote_html: str
+    quote_text: str
+
+
+def reply_context(message_id: int, own_addresses: Sequence[str], reply_to_all: bool = False) -> ReplyContext:
+    """Read message *message_id* from Mail's files and work out the reply to it.
+
+    Recipients are the original's Reply-To, else its From; with *reply_to_all*
+    its other To and Cc recipients go on Cc, without our own addresses. The
+    thread headers follow RFC 5322: In-Reply-To is the original's Message-ID,
+    References is its References plus that Message-ID.
+    """
+    path = emlx.find_message_file(message_id)
+    if path is None:
+        raise DraftError(f"Message {message_id} is not in Mail's files on this Mac, so it cannot be answered in its thread.")
+    try:
+        original = emlx.parse_emlx(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        raise DraftError(f"Cannot read message {message_id}: {exc}")
+    original_id = " ".join(str(original.get("Message-ID", "")).split())
+    if not re.fullmatch(r"<[^<>\s]+>", original_id):
+        raise DraftError(f"Message {message_id} has no usable Message-ID, so a reply cannot be tied to its thread.")
+
+    own = {addr.casefold() for addr in own_addresses}
+    reply_to = [pair for pair in getaddresses(original.get_all("Reply-To", []) or original.get_all("From", [])) if pair[1]]
+    if not reply_to:
+        raise DraftError(f"Message {message_id} has no sender to answer.")
+    taken = {addr.casefold() for _, addr in reply_to}
+    others = []
+    if reply_to_all:
+        for name, addr in getaddresses(original.get_all("To", []) + original.get_all("Cc", [])):
+            if addr and addr.casefold() not in own and addr.casefold() not in taken:
+                taken.add(addr.casefold())
+                others.append((name, addr))
+
+    def joined(pairs):
+        return ", ".join(str(Address(display_name=name, addr_spec=addr)) if name else addr for name, addr in pairs)
+
+    subject = " ".join(str(original.get("Subject", "")).split())
+    if not re.match(r"(?i)(re|sv|aw|vs)\s*:", subject):
+        subject = f"Re: {subject}".strip()
+    earlier = re.findall(r"<[^<>\s]+>", " ".join(str(v) for v in original.get_all("References", [])))
+    references = " ".join([ref for ref in earlier if ref != original_id] + [original_id])
+
+    sender_name, sender_addr = getaddresses(original.get_all("From", []))[0] if original.get_all("From") else ("", "")
+    who = f"{sender_name} <{sender_addr}>" if sender_name and sender_addr else (sender_addr or sender_name or "the sender")
+    try:
+        when = parsedate_to_datetime(str(original.get("Date"))).astimezone()
+        attribution = f"On {when.day} {when.strftime('%b %Y')}, at {when.strftime('%H:%M')}, {who} wrote:"
+    except (TypeError, ValueError):
+        attribution = f"{who} wrote:"
+    quoted = (emlx.body_text(original) or "").strip("\n")
+    quote_html = (
+        f"<div>{html_escape(attribution)}</div><div><br></div>"
+        f'<blockquote type="cite">{text_to_html(quoted)}</blockquote>'
+    )
+    return ReplyContext(
+        subject=subject, to=joined(reply_to), cc=joined(others) or None,
+        in_reply_to=original_id, references=references,
+        quote_html=quote_html, quote_text=f"{attribution}\n\n{quoted}",
+    )
+
+
 def build_draft(
     *,
     subject: str,
@@ -272,8 +343,13 @@ def build_draft(
     html_body: Optional[str] = None,
     attachments: Sequence[DraftAttachment] = (),
     signature: Optional[Signature] = None,
+    reply: Optional["ReplyContext"] = None,
 ) -> EmailMessage:
-    """The draft as an unsent RFC 822 message (``X-Unsent: 1``)."""
+    """The draft as an unsent RFC 822 message (``X-Unsent: 1``).
+
+    With *reply* the message carries that thread's In-Reply-To and References
+    headers and the quoted original below the signature.
+    """
     if not subject or not subject.strip():
         raise DraftError("'subject' is required.")
     if re.search(r"[\r\n]", subject):
@@ -289,6 +365,9 @@ def build_draft(
     if signature is not None:
         fragment += f'<div><br></div><div id="AppleMailSignature" dir="ltr">{signature.html}</div>'
         plain = plain.rstrip("\n") + "\n\n" + emlx.html_to_text(signature.html).strip() + "\n"
+    if reply is not None:
+        fragment += f"<div><br></div>{reply.quote_html}"
+        plain = plain.rstrip("\n") + "\n\n" + reply.quote_text.rstrip("\n") + "\n"
     html = (
         '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head>'
         f'<body style="{BODY_STYLE}">{fragment}</body></html>'
@@ -305,6 +384,9 @@ def build_draft(
     if bcc_list:
         msg["Bcc"] = ", ".join(bcc_list)
     msg["X-Unsent"] = "1"
+    if reply is not None:
+        msg["In-Reply-To"] = reply.in_reply_to
+        msg["References"] = reply.references
     if signature is not None:
         msg["X-Apple-Mail-Signature"] = signature.id
     msg.set_content(plain, charset="utf-8")

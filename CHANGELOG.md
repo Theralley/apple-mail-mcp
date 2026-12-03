@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Reply drafts in the thread: `manage_drafts(action="create", reply_to_message_id=...)`.**
+  The draft answers the message with that Mail ID: the "Re:" subject, the
+  recipient (Reply-To, else From; `reply_to_all=true` puts the others on Cc,
+  never our own addresses), `In-Reply-To`/`References` and the quoted
+  original below the signature come from the message file on disk. It is
+  saved through the same keystroke-free path as other drafts and read back,
+  so it works under `--read-only`, where `reply_to_email` stays blocked.
+  Measured on macOS 27: Message > Send Again keeps both thread headers.
 - **Local search index of all mail: `index_mail` and `search_mail_index`.**
   Searching through Mail with AppleScript took 4-15 s per mailbox and up to
   100 s (incomplete) across accounts. The index is built from the Envelope
