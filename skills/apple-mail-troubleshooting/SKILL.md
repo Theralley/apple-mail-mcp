@@ -108,6 +108,12 @@ skill shows the fast calls to use.
   a source that is the trash, and `move_email` refuses a move into the
   mailbox the messages are already in. Do not work around this with
   hand-written AppleScript.
+- **Drafts stop saving until Mail is restarted.** After a longer Mail session
+  `manage_drafts(action="create")` can fail with "Send Again is disabled",
+  "The draft did not show up in Drafts within 30 s", "no compose window
+  appeared" or "Can't get window". The message is fine. Do not retry: ask the
+  user to quit Mail (or do it when they say so), open it again, wait until it
+  has loaded, and create once. The result says this itself.
 - **A deleted draft lands in the trash.** `manage_drafts(action="delete")`
   moves the draft to the account's trash, where it stays until the user
   erases it or the server's retention policy removes it. Test and probe

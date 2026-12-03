@@ -560,3 +560,11 @@ def test_reply_is_refused_without_a_message_id_or_a_file(tmp_path):
     with patch.object(draft_mime.emlx, "find_message_file", return_value=None), \
             pytest.raises(draft_mime.DraftError, match="not in Mail's files"):
         draft_mime.reply_context(7, ["ann@example.com"])
+
+
+def test_failures_that_a_mail_restart_cures_say_so():
+    for reason in ("Send Again is disabled", "no compose window appeared after Send Again",
+                   "System Events got an error: Can’t get window \"Offert\" of application process \"Mail\""):
+        assert draft_gui.STALE_MAIL_RE.search(reason), reason
+    assert not draft_gui.STALE_MAIL_RE.search("a Mail window titled like this draft is already open")
+    assert "quit Mail" in draft_gui.RESTART_HINT

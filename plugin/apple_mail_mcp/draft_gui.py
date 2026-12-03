@@ -48,6 +48,17 @@ REID_SETTLE_S = 2  # Exchange may store a fresh draft again under a new id
 POLL_S = 1
 USER_PAUSE_S = 1.5
 USER_PAUSE_MAX_WAIT_S = 10
+# Seen 2026-11-16 and 2026-12-03: after a longer Mail session, creates start to
+# fail in these ways although nothing is wrong with the message. The same
+# create worked at once after Mail was quit and opened again.
+STALE_MAIL_RE = re.compile(
+    r"Send Again is disabled|no compose window appeared|Mail did not open the message|Can.t get window",
+    re.IGNORECASE,
+)
+RESTART_HINT = (
+    "Mail may be in a state where it cannot save drafts. Do not retry now: quit Mail "
+    "(Mail > Quit Mail), open it again, wait until it has loaded, then create the draft once more."
+)
 
 
 @dataclass
@@ -470,9 +481,13 @@ def create_in_mail(
                 "The app running this server needs Accessibility permission "
                 "(System Settings > Privacy & Security > Accessibility)."
             )
+        elif STALE_MAIL_RE.search(reason):
+            lines.append(RESTART_HINT)
         return DraftResult(False, lines, eml_path=eml_path)
 
     result = verify_draft(account_uuid, subject, after_rowid, plain_body, attachments, sender)
+    if not result.ok and result.draft_id is None and any("did not show up in Drafts" in line for line in result.lines):
+        result.lines.append(RESTART_HINT)
     if result.ok:
         try:
             eml_path.unlink()
