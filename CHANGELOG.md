@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`read_email` keeps coloured text.** People answer inline by typing into
+  the quoted mail in red; the plain-text body made those answers look like
+  part of the original. When the HTML part has text in a colour, or
+  highlighted, the body is now rendered from the HTML with each such run
+  marked `[red: Jajemen]` / `[highlight yellow: ...]`, next to the question it
+  answers, with a legend on the first line (two shades with one name get the
+  hex code). Not marked: black, white, greys and near-black, link and button
+  text, block backgrounds (page design), the mail's main colour when one
+  colour covers most of it, and machine mail (List-Unsubscribe, List-Id,
+  Precedence bulk/list, Auto-Submitted, noreply-type senders).
+  `show_colors=false` gives the plain body; JSON output says
+  `body_colors_marked`. The search index and other tools are unchanged.
 - **Reply drafts in the thread: `manage_drafts(action="create", reply_to_message_id=...)`.**
   The draft answers the message with that Mail ID: the "Re:" subject, the
   recipient (Reply-To, else From; `reply_to_all=true` puts the others on Cc,

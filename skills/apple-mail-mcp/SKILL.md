@@ -16,7 +16,7 @@ creates drafts, and marks mail read or unread by message ID. It never sends.
 | What is new, unread counts | `get_mailbox_unread_counts(summary_only=true)`, `list_inbox_emails(account="...", include_read=false)`, `get_inbox_overview()` | `apple-mail-inbox-triage` |
 | Find mail fast, any mailbox | `index_mail()` once, then `search_mail_index(query="...")` with `read_status`, `folder`, `mailbox`, `account`, `sender`, `date_from`/`date_to`, `has_attachment` | |
 | Search without the index | `search_emails(account="...", subject_keyword="...")` | |
-| Read one message | `read_email(message_id=...)`; raw source with `get_email_source(...)` | |
+| Read one message | `read_email(message_id=...)`: coloured/highlighted text (inline answers in red) comes back as `[red: ...]` with a legend; `show_colors=false` for plain text; raw source with `get_email_source(...)` | |
 | A conversation | `get_email_thread(account="...", subject_keyword="...")` | `apple-mail-thread-summary` |
 | Attachments and pictures | `list_email_attachments(message_id=...)`, `read_email_attachment(message_id=..., part="...")`, `save_email_attachment(message_id=..., part="...", save_path="...")` | `apple-mail-attachments` |
 | Unread mail as tasks | `search_mail_index(read_status="unread")`, then `set_email_read_status(message_ids=[...])` for what is solved | `apple-mail-inbox-triage` |

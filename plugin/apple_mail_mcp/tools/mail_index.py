@@ -238,6 +238,7 @@ def read_email(
     output_format: str = "text",
     account: Optional[str] = None,
     mailbox: Optional[str] = None,
+    show_colors: bool = True,
 ) -> str:
     """
     Read one email by its message ID, from Mail's files on this Mac.
@@ -249,11 +250,18 @@ def read_email(
     save_email_attachment). Reading here never marks the message read. Get
     the ID from search_mail_index, search_emails or any listing tool.
 
+    Coloured text is kept: when someone answers inline by writing in red
+    (or another colour, or a highlight) inside the quoted mail, those runs
+    come back marked like "[red: Jajemen]", with a legend on the first line.
+    Black, grey, link text and the mail's main colour are not marked.
+
     Args:
         message_id: Mail's numeric message ID (not the Message-ID header)
         max_chars: Maximum body characters returned (default 20000)
         include_headers: Also list every header (text output)
         output_format: "text" (default) or "json"
+        show_colors: Mark coloured and highlighted text (default True);
+            False gives the plain text body
         account: Optional; accepted for compatibility, the ID alone finds the message
         mailbox: Optional; accepted for compatibility, the ID alone finds the message
 
@@ -284,6 +292,14 @@ def read_email(
         body = emlx.body_text(msg)
     except (ValueError, LookupError):
         body = None
+    colors_marked = False
+    if show_colors and body is not None:
+        try:
+            colored = emlx.colored_body_text(msg)
+        except (ValueError, LookupError):
+            colored = None
+        if colored is not None:
+            body, colors_marked = colored, True
     try:
         parts = ma.list_parts(message_id)
     except ma.AttachmentError:
@@ -317,6 +333,7 @@ def read_email(
             "body_truncated": body is not None and len(text) > max_chars,
             "body_total_chars": len(text) if body is not None else None,
             "body_downloaded": body is not None,
+            "body_colors_marked": colors_marked,
         }, ensure_ascii=False)
 
     lines = [f"EMAIL {message_id}", ""]
